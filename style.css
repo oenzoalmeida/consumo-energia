@@ -750,7 +750,7 @@ footer {
     }
 }
 
-/* Celular: a tabela de aparelhos vira cartões — mesmos dados e mesmas
+/* Celular: a tabela de aparelhos vira cartões, mesmos dados e mesmas
    ações, um cartão por aparelho, com o rótulo de cada coluna antes do
    valor. Desktop continua tabela. */
 @media (max-width: 650px) {
