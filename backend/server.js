@@ -70,7 +70,7 @@ function admin(req, res, next) { return req.user?.role === 'ADMIN' ? next() : re
 
 // Com senha temporária (must_change_password), o backend só responde
 // /api/auth/me, /api/auth/change-password e /api/auth/logout. Todo o resto
-// retorna 403 MUST_CHANGE_PASSWORD — o bloqueio é de servidor, não de tela.
+// retorna 403 MUST_CHANGE_PASSWORD: o bloqueio é de servidor, não de tela.
 function passwordChanged(req, res, next) {
   return req.user?.must_change_password
     ? res.status(403).json({ error: 'MUST_CHANGE_PASSWORD' })
@@ -195,11 +195,11 @@ app.use((err,_req,res,_next)=>{ console.error(err); res.status(500).json({error:
 
 export default app;
 
-// O servidor só sobe quando o arquivo é executado diretamente (node server.js —
+// O servidor só sobe quando o arquivo é executado diretamente (node server.js,
 // modo Render/local). Detecção pela comparação canônica entre import.meta.url e
 // process.argv[1] via pathToFileURL (padrão do Node para "main module" em ESM,
-// portável entre SOs). Quando o módulo é apenas importado — caso do handler
-// serverless api/index.js na Vercel — nada escuta porta; o app só é exportado.
+// portável entre SOs). Quando o módulo é apenas importado, caso do handler
+// serverless api/index.js na Vercel, nada escuta porta; o app só é exportado.
 const isDirectRun = typeof process.argv[1] === 'string'
   && import.meta.url === pathToFileURL(process.argv[1]).href;
 
