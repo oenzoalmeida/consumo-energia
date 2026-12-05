@@ -86,7 +86,7 @@ O CI executa testes automatizados das regras de cálculo do frontend e, no backe
 
 ## Frontend no Cloudflare Pages (alternativa histórica, não recomendada)
 
-> Atenção: hospedar a interface em outro domínio que não o da API quebra o login no Safari (cookies de terceiros bloqueados). Ver `docs/hospedagem-historica.md`.
+> Atenção: hospedar a interface em outro domínio que não o da API quebra o login no Safari (cookies de terceiros bloqueados).
 
 O frontend pode ser publicado como site estático no Cloudflare Pages. Essa alternativa não corresponde à configuração atual do repositório, que serve a interface e a API na mesma origem na Vercel.
 
@@ -113,7 +113,7 @@ FRONTEND_URL=https://consumo-energia-2.web.app,https://<projeto>.pages.dev
 
 A resposta CORS permite somente as origens configuradas, com suporte aos cookies da sessão. O código atual configura os cookies com `SameSite=Lax; Secure`. Uma publicação em outra origem exige revisão da estratégia de autenticação. Atualize as variáveis do backend na Vercel e faça redeploy antes de validar o login no novo frontend.
 
-Após confirmar o funcionamento, mantenha apenas as origens ainda utilizadas. As instruções do ambiente antigo foram preservadas em [Histórico de hospedagem](docs/hospedagem-historica.md).
+Após confirmar o funcionamento, mantenha apenas as origens ainda utilizadas.
 
 ## Limitações conhecidas
 
