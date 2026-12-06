@@ -134,3 +134,20 @@ Enzo Almeida
 ### Gravação segura do cenário
 
 A leitura inicial não dispara gravação. Se ela falhar, a edição fica bloqueada até uma nova leitura bem-sucedida. Falhas ao salvar ficam visíveis, mantêm o rascunho na tela e oferecem nova tentativa. Os envios são serializados para que uma resposta lenta não grave um cenário anterior por cima de uma edição nova nesta aba. Concorrência entre abas ainda exige controle de versão no servidor.
+
+## Variáveis de ambiente do backend
+
+Somente nomes e comportamento. Os valores ficam no cofre de senhas e nas variáveis do provedor de hospedagem, nunca no repositório.
+
+| Variável | Uso | Padrão no código |
+| --- | --- | --- |
+| `DATABASE_URL` | Conexão com o PostgreSQL. | Sem padrão |
+| `DATABASE_SSL_MODE` | Modo TLS da conexão com o banco. | `verify` em produção, `disable` fora dela |
+| `DATABASE_CA_CERT` | Certificado de CA usado quando o modo é `verify`. | Opcional |
+| `JWT_SECRET` | Assinatura das sessões. | Sem padrão |
+| `FRONTEND_URL` | Origem permitida da interface. | `https://consumo-energia-backend.vercel.app` |
+| `NODE_ENV` | Em `production`, aplica as regras de produção. | Não definido |
+| `PORT` | Porta do servidor. | Opcional |
+| `RATE_LIMIT_PER_MINUTE` | Máximo de tentativas por minuto. | `10` |
+| `TRUST_PROXY_HOPS` | Quantidade de proxies confiáveis à frente do servidor. | `0` |
+| `CRON_SECRET` | Protege a rota de manutenção chamada pelo cron. | Sem padrão |
