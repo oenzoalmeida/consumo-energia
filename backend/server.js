@@ -4,6 +4,7 @@ import { validateUserData } from './validate-user-data.js';
 import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
+import { generateTemporaryPassword } from './temp-password.js';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import pg from 'pg';
@@ -105,7 +106,7 @@ app.post('/api/auth/register', async (req,res) => {
   try {
     const { rows } = await pool.query("INSERT INTO users(name,email,password_hash,role) VALUES($1,$2,$3,'USER') RETURNING id,name,email,role,active", [name,email,hashPassword(password)]);
     const user = rows[0]; res.cookie('energy_session', sign(user), cookie).status(201).json({ user: safe(user) });
-  } catch (e) { if (e.code === '23505') return res.status(409).json({ error: 'Este e-mail já está cadastrado' }); console.error(e); res.status(500).json({ error: 'Erro interno' }); }
+  } catch (e) { if (e.code === '23505') return res.status(400).json({ error: 'Não foi possível criar a conta com esses dados.' }); console.error(e); res.status(500).json({ error: 'Erro interno' }); }
 });
 app.post('/api/auth/login', async (req,res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
@@ -175,6 +176,30 @@ app.patch('/api/admin/users/:id', auth, passwordChanged, admin, async (req,res)=
   const { rows } = await pool.query('UPDATE users SET active=$1 WHERE id=$2 RETURNING id,name,email,role,active,must_change_password,auth_version',[active,req.params.id]);
   if (!rows[0]) return res.status(404).json({error:'Usuário não encontrado'});
   res.json({user:safe(rows[0])});
+});
+
+// Recuperação segura sem e-mail: o admin gera uma senha temporária exclusiva.
+// A conta fica com must_change_password e todas as sessões antigas caem
+// (auth_version+1). A senha temporária aparece uma única vez na resposta.
+app.post('/api/admin/users/:id/reset-password', auth, passwordChanged, admin, async (req,res)=>{
+  try {
+    const temp = generateTemporaryPassword();
+    const { rows } = await pool.query(
+      'UPDATE users SET password_hash=$1, must_change_password=true, auth_version=auth_version+1 WHERE id=$2 RETURNING id,name,email,role,active,must_change_password,auth_version',
+      [hashPassword(temp), req.params.id]);
+    if (!rows[0]) return res.status(404).json({error:'Usuário não encontrado'});
+    res.set('Cache-Control', 'no-store').json({ user: safe(rows[0]), temporary_password: temp });
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Erro interno' }); }
+});
+// Encerra todas as sessões de um usuário (admin) ou as minhas (qualquer perfil).
+app.post('/api/admin/users/:id/revoke-sessions', auth, passwordChanged, admin, async (req,res)=>{
+  const { rows } = await pool.query('UPDATE users SET auth_version=auth_version+1 WHERE id=$1 RETURNING id',[req.params.id]);
+  if (!rows[0]) return res.status(404).json({error:'Usuário não encontrado'});
+  res.status(204).end();
+});
+app.post('/api/auth/logout-all', auth, async (req,res)=>{
+  await pool.query('UPDATE users SET auth_version=auth_version+1 WHERE id=$1',[req.user.id]);
+  res.clearCookie('energy_session', cookie).status(204).end();
 });
 
 // Interface web servida pela mesma origem da API (cookies first-party, HttpOnly
