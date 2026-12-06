@@ -11,6 +11,9 @@ An exceeded limit returns HTTP 429 with the remaining window in Retry-After.
 Verify the provider certificate using DATABASE_SSL_MODE=verify and the provider's
 CA in DATABASE_CA_CERT if required. SSL query parameters are removed from the URL
 so they cannot replace the explicit TLS policy. Keep credentials out of logs.
+When the limiter is unavailable, the 503 path logs only the database driver
+error code (truncated to 16 characters, or 'no-code'), never the exception
+message, host, connection URL or stack.
 
 TRUST_PROXY_HOPS defaults to 0. Set it only after verifying the ingress topology
 and preventing direct access that bypasses those proxies. Never trust arbitrary
