@@ -156,7 +156,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Papeis app/migrator (minimo privilegio)
-        run: bash ci/roles.sh consumo_test consumo_energia_app consumo_energia_migrator consumo
+        run: bash ../ci/roles.sh consumo_test consumo_energia_app consumo_energia_migrator consumo
       - name: Security regression tests
         run: node --test security.test.js maintenance.test.js
         working-directory: backend
