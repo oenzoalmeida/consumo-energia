@@ -56,10 +56,10 @@ export function createAuthRateLimit(pool, { max, windowMs, logger = console }) {
         return res.status(429).json({ error: 'Muitas tentativas. Tente novamente em instantes.' });
       }
       return next();
-    } catch {
+    } catch (err) {
       // Never run password verification or account creation without the shared limit.
       // Avoid logging connection details or credentials from driver exceptions.
-      logger.error('Authentication rate limiter unavailable');
+      logger.error('Authentication rate limiter unavailable', typeof err?.code === 'string' ? err.code.slice(0, 16) : 'no-code');
       res.setHeader('Retry-After', '5');
       return res.status(503).json({ error: 'Autenticação temporariamente indisponível. Tente novamente.' });
     }
