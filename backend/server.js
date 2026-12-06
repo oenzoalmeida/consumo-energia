@@ -4,7 +4,7 @@ import { validateUserData } from './validate-user-data.js';
 import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
-import { generateTemporaryPassword } from './temp-password.js';
+import { generateTemporaryPassword, isStrongTemporaryPassword } from './temp-password.js';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import pg from 'pg';
@@ -183,12 +183,15 @@ app.patch('/api/admin/users/:id', auth, passwordChanged, admin, async (req,res)=
 // (auth_version+1). A senha temporária aparece uma única vez na resposta.
 app.post('/api/admin/users/:id/reset-password', auth, passwordChanged, admin, async (req,res)=>{
   try {
-    const temp = generateTemporaryPassword();
+    // Senha digitada pelo admin (opcional): nunca é devolvida na resposta.
+    const supplied = req.body?.temporary_password;
+    if (supplied !== undefined && !isStrongTemporaryPassword(supplied)) return res.status(400).json({error:'A senha temporária precisa ter de 16 a 128 caracteres, com maiúscula, minúscula, número e símbolo'});
+    const temp = supplied ?? generateTemporaryPassword();
     const { rows } = await pool.query(
       'UPDATE users SET password_hash=$1, must_change_password=true, auth_version=auth_version+1 WHERE id=$2 RETURNING id,name,email,role,active,must_change_password,auth_version',
       [hashPassword(temp), req.params.id]);
     if (!rows[0]) return res.status(404).json({error:'Usuário não encontrado'});
-    res.set('Cache-Control', 'no-store').json({ user: safe(rows[0]), temporary_password: temp });
+    res.set('Cache-Control', 'no-store').json(supplied === undefined ? { user: safe(rows[0]), temporary_password: temp } : { user: safe(rows[0]) });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Erro interno' }); }
 });
 // Encerra todas as sessões de um usuário (admin) ou as minhas (qualquer perfil).
