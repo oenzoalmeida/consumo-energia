@@ -56,6 +56,8 @@ Sessão por JWT em cookie HttpOnly/Secure/SameSite. CORS restrito ao domínio do
 
 Consultas SQL parametrizadas. Saídas do frontend escapadas.
 
+Se o limitador de autenticação ficar indisponível, as rotas de autenticação falham fechadas (503 com `Retry-After`) e o log registra apenas o código de erro do driver do banco, nunca a mensagem, o endereço ou a pilha da exceção.
+
 Sem analytics, rastreamento ou cookies de terceiros (apenas o cookie de sessão).
 
 Termos de Uso e Política de Privacidade disponíveis na aplicação.
