@@ -206,10 +206,14 @@ app.post('/api/admin/users/:id/reset-password', auth, passwordChanged, admin, as
 app.post('/api/admin/users/:id/revoke-sessions', auth, passwordChanged, admin, async (req,res)=>{
   const { rows } = await pool.query('UPDATE users SET auth_version=auth_version+1 WHERE id=$1 RETURNING id',[req.params.id]);
   if (!rows[0]) return res.status(404).json({error:'Usuário não encontrado'});
+  // Auditoria: só identificadores, sem e-mail, senha ou token.
+  console.info(JSON.stringify({ audit: 'revoke-sessions', actor: req.user.id, target: rows[0].id, at: new Date().toISOString() }));
+  if (String(rows[0].id) === String(req.user.id)) res.clearCookie('energy_session', cookie);
   res.status(204).end();
 });
 app.post('/api/auth/logout-all', auth, async (req,res)=>{
   await pool.query('UPDATE users SET auth_version=auth_version+1 WHERE id=$1',[req.user.id]);
+  console.info(JSON.stringify({ audit: 'logout-all', actor: req.user.id, target: req.user.id, at: new Date().toISOString() }));
   res.clearCookie('energy_session', cookie).status(204).end();
 });
 
