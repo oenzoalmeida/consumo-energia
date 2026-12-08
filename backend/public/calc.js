@@ -1,6 +1,6 @@
 'use strict';
 
-// Regras de cálculo do Consumo de Energia 2.0.
+// Regras de cálculo do Consumo de Energia.
 //
 // Vive fora do script.js porque aqui não há DOM: são funções puras, que podem
 // ser testadas sem navegador. O script.js lê os valores da tela e repassa para

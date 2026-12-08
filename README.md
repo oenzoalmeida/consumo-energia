@@ -1,4 +1,4 @@
-# Consumo de Energia 2.0
+# Consumo de Energia
 
 Aplicação web para simular consumo de energia elétrica, estimar custos e comparar aparelhos, com autenticação, persistência por usuário e painel administrativo.
 
