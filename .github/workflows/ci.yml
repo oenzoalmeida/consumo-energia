@@ -78,6 +78,9 @@ jobs:
       - name: Optimistic versioning integration tests
         working-directory: backend
         run: node --test versioning.integration.test.js
+      - name: Email verification integration tests (provider simulated)
+        working-directory: backend
+        run: node --test email-verification.integration.test.js
       - name: Reset rate limiter state
         working-directory: backend
         run: psql "$DATABASE_URL" -c "DELETE FROM auth_rate_limit"
@@ -176,6 +179,9 @@ jobs:
       - name: Optimistic versioning integration tests
         working-directory: backend
         run: node --test versioning.integration.test.js
+      - name: Email verification integration tests (provider simulated)
+        working-directory: backend
+        run: node --test email-verification.integration.test.js
       - name: Reset rate limiter state
         working-directory: backend
         run: psql "$DATABASE_URL" -c "DELETE FROM auth_rate_limit"
