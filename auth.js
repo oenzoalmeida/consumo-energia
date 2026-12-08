@@ -17,6 +17,7 @@ const EnergyCloud = (() => {
     if (!response.ok) {
       const err = new Error(data.error || 'Não foi possível concluir a operação');
       err.status = response.status;
+      if (data.code) err.code = data.code;
       if (data.version !== undefined) err.version = data.version;
       throw err;
     }
@@ -59,14 +60,24 @@ const EnergyCloud = (() => {
       event.preventDefault(); msg.textContent='';
       try {
         const body={email:el.querySelector('#e-email').value.trim(),password:password.value}; if(mode==='register') body.name=name.value.trim();
-        const result=await request(`/api/auth/${mode==='register'?'register':'login'}`,{method:'POST',body:JSON.stringify(body)}); currentUser=result.user;
+        const result=await request(`/api/auth/${mode==='register'?'register':'login'}`,{method:'POST',body:JSON.stringify(body)});
+        if(result.verification){ setMode('login'); msg.textContent=result.message; return; }
+        currentUser=result.user;
         if(currentUser.mustChange){ el.remove(); forceChange(); return; }
         if(currentUser.role==='ADMIN'){ location.href='./admin.html'; return; }
         el.remove(); accountPill(); resolveReady(currentUser);
-      } catch(err){ msg.textContent=err.message; }
+      } catch(err){ msg.textContent=err.message; if(err.code==='EMAIL_NOT_VERIFIED') resendLink(el,msg); }
     };
+    if(pendingNotice){ msg.textContent=pendingNotice; pendingNotice=''; }
   }
 
+  // Reenvio do e-mail de confirmação (resposta neutra do servidor).
+  function resendLink(el,msg){
+    if(el.querySelector('#e-resend')) return;
+    const b=document.createElement('button'); b.type='button'; b.id='e-resend'; b.className='energy-link'; b.style.cssText='background:none;border:0;color:#a3e635;text-decoration:underline;cursor:pointer;padding:.4rem 0;font:inherit'; b.textContent='Reenviar e-mail de confirmação';
+    b.onclick=async()=>{ b.disabled=true; try{ const r=await request('/api/auth/resend-verification',{method:'POST',body:JSON.stringify({email:el.querySelector('#e-email').value.trim()})}); msg.textContent=r.message; }catch(e){ msg.textContent=e.message; } finally{ b.disabled=false; } };
+    msg.after(b);
+  }
 
   function pwToggles(root) {
     root.querySelectorAll('.energy-form input[type="password"]').forEach(input => {
@@ -114,8 +125,20 @@ const EnergyCloud = (() => {
     };
   }
 
+  let pendingNotice = '';
+  // Link do e-mail: /?verificar=TOKEN. O token sai da barra de endereço antes de tudo e só é consumido por POST,
+  // então pré-visualizadores de e-mail que abrem o link (GET) não gastam o uso único.
+  async function confirmEmailFromLink() {
+    const token = new URLSearchParams(location.search).get('verificar');
+    if (!token) return;
+    history.replaceState(null, '', location.pathname);
+    try { pendingNotice = (await request('/api/auth/verify-email',{method:'POST',body:JSON.stringify({token})})).message; }
+    catch (err) { pendingNotice = err.message; }
+  }
+
   async function init() {
     injectStyles();
+    await confirmEmailFromLink();
     try {
       const result=await request('/api/auth/me'); currentUser=result.user;
       if(currentUser.mustChange){ forceChange(); return; }

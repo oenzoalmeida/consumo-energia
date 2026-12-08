@@ -31,7 +31,7 @@ await pool.query(`
   );
 `);
 
-for (const file of ['002_forced_password_change.sql', '003_user_data_version.sql']) {
+for (const file of ['002_forced_password_change.sql', '003_user_data_version.sql', '004_email_verification.sql']) {
   const migration = readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8');
   await pool.query(migration);
 }

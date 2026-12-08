@@ -11,6 +11,7 @@ import pg from 'pg';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { csrfOriginReferer } from './csrf-origin.js';
+import { verificationEnabled, verificationLink, issueToken, consumeToken, recentlyIssued, sendVerificationMail, sendExistingAccountNotice } from './email-verification.js';
 
 const app = express();
 const PORT = process.env.PORT || 10000;
@@ -41,6 +42,8 @@ const rateLimit = createAuthRateLimit(pool, {
 });
 app.use('/api/auth/login', rateLimit);
 app.use('/api/auth/register', rateLimit);
+app.use('/api/auth/verify-email', rateLimit);
+app.use('/api/auth/resend-verification', rateLimit);
 const sign = user => jwt.sign({ id: user.id, role: user.role, av: user.auth_version ?? 1 }, JWT_SECRET, { expiresIn: '7d' });
 const safe = u => ({ id: String(u.id), name: u.name, email: u.email, role: u.role, active: u.active, mustChange: Boolean(u.must_change_password) });
 
@@ -98,15 +101,57 @@ app.post('/api/auth/change-password', auth, async (req, res) => {
 app.get('/api/internal/maintenance/rate-limits', createRateLimitCleanup(pool));
 
 app.get('/health', (_req,res)=>res.json({ok:true}));
+const APP_NAME = 'Consumo de Energia';
+const NEUTRAL_REGISTER = 'Se o e-mail puder ser usado, enviamos um link de confirmação. Abra a mensagem (confira também o spam) para ativar a conta.';
 app.post('/api/auth/register', async (req,res) => {
   const name = String(req.body.name || '').trim();
   const email = String(req.body.email || '').trim().toLowerCase();
   const password = String(req.body.password || '');
   if (name.length < 2 || !email.includes('@') || password.length < 12) return res.status(400).json({ error: 'Preencha nome, e-mail e uma senha com pelo menos 12 caracteres' });
+  const verify = verificationEnabled();
   try {
-    const { rows } = await pool.query("INSERT INTO users(name,email,password_hash,role) VALUES($1,$2,$3,'USER') RETURNING id,name,email,role,active", [name,email,hashPassword(password)]);
-    const user = rows[0]; res.cookie('energy_session', sign(user), cookie).status(201).json({ user: safe(user) });
-  } catch (e) { if (e.code === '23505') return res.status(400).json({ error: 'Não foi possível criar a conta com esses dados.' }); console.error(e); res.status(500).json({ error: 'Erro interno' }); }
+    // Mesmo custo de hash em todos os ramos: o tempo não revela se o e-mail já existe.
+    const passwordHash = hashPassword(password);
+    if (!verify) {
+      const { rows } = await pool.query("INSERT INTO users(name,email,password_hash,role) VALUES($1,$2,$3,'USER') RETURNING id,name,email,role,active", [name,email,passwordHash]);
+      const user = rows[0]; return res.cookie('energy_session', sign(user), cookie).status(201).json({ user: safe(user) });
+    }
+    // Verificação ativa: conta nasce não verificada, sem sessão. Resposta idêntica para e-mail novo ou já cadastrado.
+    const { rows: found } = await pool.query('SELECT id, email_verified FROM users WHERE email=$1', [email]);
+    const existing = found[0];
+    if (!existing) {
+      const { rows } = await pool.query("INSERT INTO users(name,email,password_hash,role,email_verified) VALUES($1,$2,$3,'USER',false) RETURNING id", [name,email,passwordHash]);
+      await sendVerificationMail(email, verificationLink(await issueToken(pool, rows[0].id)), APP_NAME);
+    } else if (!existing.email_verified) {
+      // Quem cadastra por último e confirma pelo e-mail fica com a conta: um cadastro anterior de terceiro não prende o endereço.
+      await pool.query('UPDATE users SET name=$1, password_hash=$2 WHERE id=$3 AND email_verified=false', [name, passwordHash, existing.id]);
+      await sendVerificationMail(email, verificationLink(await issueToken(pool, existing.id)), APP_NAME);
+    } else {
+      await sendExistingAccountNotice(email, APP_NAME);
+    }
+    return res.status(202).json({ verification: true, message: NEUTRAL_REGISTER });
+  } catch (e) {
+    if (e.code === '23505') return verify ? res.status(202).json({ verification: true, message: NEUTRAL_REGISTER }) : res.status(400).json({ error: 'Não foi possível criar a conta com esses dados.' });
+    console.error(e); res.status(500).json({ error: 'Erro interno' });
+  }
+});
+app.post('/api/auth/verify-email', async (req,res) => {
+  try {
+    const token = String(req.body.token || '');
+    if (!token || token.length > 200 || !(await consumeToken(pool, token))) return res.status(400).json({ error: 'Link inválido ou expirado. Peça um novo link de confirmação.' });
+    res.json({ ok: true, message: 'E-mail confirmado. Agora você já pode entrar.' });
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Erro interno' }); }
+});
+app.post('/api/auth/resend-verification', async (req,res) => {
+  try {
+    const email = String(req.body.email || '').trim().toLowerCase();
+    if (verificationEnabled() && email.includes('@')) {
+      const { rows } = await pool.query('SELECT id, email_verified, active FROM users WHERE email=$1', [email]);
+      const u = rows[0];
+      if (u && u.active && !u.email_verified && !(await recentlyIssued(pool, u.id))) await sendVerificationMail(email, verificationLink(await issueToken(pool, u.id)), APP_NAME);
+    }
+    res.status(202).json({ message: 'Se houver uma conta aguardando confirmação, enviamos um novo link.' });
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Erro interno' }); }
 });
 app.post('/api/auth/login', async (req,res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
@@ -115,6 +160,8 @@ app.post('/api/auth/login', async (req,res) => {
     const { rows } = await pool.query('SELECT * FROM users WHERE email=$1', [email]);
     const user = rows[0];
     if (!user || !user.active || !verifyPassword(password, user.password_hash)) return res.status(401).json({ error: 'E-mail ou senha inválidos' });
+    // Só depois de a senha conferir (não revela cadastro a quem não a conhece).
+    if (user.email_verified === false) return res.status(403).json({ error: 'Confirme seu e-mail para entrar. Use o link que enviamos ou peça um novo.', code: 'EMAIL_NOT_VERIFIED' });
     res.cookie('energy_session', sign(user), cookie).json({ user: safe(user) });
   } catch (e) { console.error(e); res.status(500).json({ error: 'Erro interno' }); }
 });
