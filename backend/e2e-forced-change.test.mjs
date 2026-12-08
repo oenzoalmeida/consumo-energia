@@ -105,7 +105,17 @@ const oldId = r.json.user.id;
 r = await call(`/api/admin/users/${oldId}`, { method: 'PATCH', body: { active: false }, cookie: selfCookie });
 ok(r.status === 200 && r.json.user.active === false, 'admin central desativa admin antigo');
 
-// 15. admin antigo desativado perde acesso (sessão existente 401)
+// 15. auditoria v4 item 09: admin NÃO redefine senha de outro admin (tomada horizontal)
+r = await call(`/api/admin/users/${oldId}/reset-password`, { method: 'POST', body: {}, cookie: selfCookie });
+ok(r.status === 403, 'reset de senha de OUTRO admin -> 403');
+
+// 16. reset em usuário comum continua funcionando (200 + senha temporária)
+r = await call('/api/auth/register', { method: 'POST', body: { name: 'Alvo Reset', email: 'alvo.reset@example.com', password: 'SenhaDoAlvo#123' } });
+const resetTargetId = r.json.user.id;
+r = await call(`/api/admin/users/${resetTargetId}/reset-password`, { method: 'POST', body: {}, cookie: selfCookie });
+ok(r.status === 200 && typeof r.json.temporary_password === 'string', 'reset de usuário comum -> 200 com senha temporária');
+
+// 17. admin antigo desativado perde acesso (sessão existente 401)
 const oldCookie = (await call('/api/auth/login', { method: 'POST', body: { email: 'velho@example.com', password: 'TempVelho#2026' } })).setCookie;
 ok(oldCookie === null, 'admin desativado não faz login');
 
