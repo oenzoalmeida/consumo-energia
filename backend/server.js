@@ -183,6 +183,14 @@ app.patch('/api/admin/users/:id', auth, passwordChanged, admin, async (req,res)=
 // (auth_version+1). A senha temporária aparece uma única vez na resposta.
 app.post('/api/admin/users/:id/reset-password', auth, passwordChanged, admin, async (req,res)=>{
   try {
+    // Auditoria v4 (item 09): um ADMIN não redefine a senha de outro ADMIN
+    // (tomada horizontal de conta, sem reautenticação nem trilha). O reset da
+    // própria conta de admin segue permitido.
+    const { rows: targetRole } = await pool.query('SELECT role FROM users WHERE id=$1', [req.params.id]);
+    if (!targetRole[0]) return res.status(404).json({error:'Usuário não encontrado'});
+    if (targetRole[0].role === 'ADMIN' && String(req.params.id) !== String(req.user.id)) {
+      return res.status(403).json({error:'Não é permitido redefinir a senha de outro administrador'});
+    }
     // Senha digitada pelo admin (opcional): nunca é devolvida na resposta.
     const supplied = req.body?.temporary_password;
     if (supplied !== undefined && !isStrongTemporaryPassword(supplied)) return res.status(400).json({error:'A senha temporária precisa ter de 16 a 128 caracteres, com maiúscula, minúscula, número e símbolo'});
