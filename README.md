@@ -119,7 +119,7 @@ Após confirmar o funcionamento, mantenha apenas as origens ainda utilizadas.
 
 ## Limitações conhecidas
 
-Sem verificação de e-mail e sem recuperação de senha.
+Sem recuperação de senha automática. Com verificação de e-mail ativa, o cadastro pede só o e-mail; o usuário define nome e senha pelo link recebido. O link vale 24 horas, só pode ser usado uma vez e a conta só é ativada quando a senha é definida. Sem configuração de envio, o cadastro clássico continua disponível.
 
 As rotas de autenticação têm limitação de tentativas persistida em PostgreSQL.
 
@@ -152,4 +152,7 @@ Somente nomes e comportamento. Os valores ficam no cofre de senhas e nas variáv
 | `PORT` | Porta do servidor. | Opcional |
 | `RATE_LIMIT_PER_MINUTE` | Máximo de tentativas por minuto. | `10` |
 | `TRUST_PROXY_HOPS` | Quantidade de proxies confiáveis à frente do servidor. | `0` |
+| `BREVO_API_KEY` | Chave do envio transacional; habilita a verificação somente com `MAIL_FROM` e migração 004 validada no banco correto. | Sem padrão |
+| `MAIL_FROM` | Remetente verificado no provedor. | Sem padrão |
+| `PUBLIC_APP_URL` | Origem HTTPS do link de confirmação. | Primeira origem de `FRONTEND_URL` ou URL padrão da Vercel |
 | `CRON_SECRET` | Protege a rota de manutenção chamada pelo cron. | Sem padrão |

@@ -103,55 +103,89 @@ app.get('/api/internal/maintenance/rate-limits', createRateLimitCleanup(pool));
 app.get('/health', (_req,res)=>res.json({ok:true}));
 const APP_NAME = 'Consumo de Energia';
 const NEUTRAL_REGISTER = 'Se o e-mail puder ser usado, enviamos um link de confirmação. Abra a mensagem (confira também o spam) para ativar a conta.';
-app.post('/api/auth/register', async (req,res) => {
-  const name = String(req.body.name || '').trim();
-  const email = String(req.body.email || '').trim().toLowerCase();
-  const password = String(req.body.password || '');
-  if (name.length < 2 || !email.includes('@') || password.length < 12) return res.status(400).json({ error: 'Preencha nome, e-mail e uma senha com pelo menos 12 caracteres' });
-  const verify = verificationEnabled();
+app.get('/api/auth/registration-options', (_req,res) => {
+  res.set('Cache-Control', 'no-store').json({ verifyEmail: verificationEnabled() });
+});
+
+async function transact(work) {
+  const client = await pool.connect();
   try {
-    // Mesmo custo de hash em todos os ramos: o tempo não revela se o e-mail já existe.
-    const passwordHash = hashPassword(password);
+    await client.query('BEGIN');
+    const result = await work(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (e) {
+    await client.query('ROLLBACK');
+    throw e;
+  } finally { client.release(); }
+}
+
+app.post('/api/auth/register', async (req,res) => {
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  const verify = verificationEnabled();
+  if (!email.includes('@') || email.length > 254) return res.status(400).json({ error: 'Informe um e-mail válido' });
+  if (!verify && (name.length < 2 || password.length < PASSWORD_MIN)) return res.status(400).json({ error: 'Preencha nome, e-mail e uma senha com pelo menos 12 caracteres' });
+  try {
     if (!verify) {
-      const { rows } = await pool.query("INSERT INTO users(name,email,password_hash,role) VALUES($1,$2,$3,'USER') RETURNING id,name,email,role,active", [name,email,passwordHash]);
+      const { rows } = await pool.query("INSERT INTO users(name,email,password_hash,role) VALUES($1,$2,$3,'USER') RETURNING id,name,email,role,active", [name,email,hashPassword(password)]);
       const user = rows[0]; return res.cookie('energy_session', sign(user), cookie).status(201).json({ user: safe(user) });
     }
-    // Verificação ativa: conta nasce não verificada, sem sessão. Resposta idêntica para e-mail novo ou já cadastrado.
-    const { rows: found } = await pool.query('SELECT id, email_verified FROM users WHERE email=$1', [email]);
-    const existing = found[0];
-    if (!existing) {
-      const { rows } = await pool.query("INSERT INTO users(name,email,password_hash,role,email_verified) VALUES($1,$2,$3,'USER',false) RETURNING id", [name,email,passwordHash]);
-      await sendVerificationMail(email, verificationLink(await issueToken(pool, rows[0].id)), APP_NAME);
-    } else if (!existing.email_verified) {
-      // Quem cadastra por último e confirma pelo e-mail fica com a conta: um cadastro anterior de terceiro não prende o endereço.
-      await pool.query('UPDATE users SET name=$1, password_hash=$2 WHERE id=$3 AND email_verified=false', [name, passwordHash, existing.id]);
-      await sendVerificationMail(email, verificationLink(await issueToken(pool, existing.id)), APP_NAME);
-    } else {
-      await sendExistingAccountNotice(email, APP_NAME);
-    }
+    // Sem credencial utilizável antes da prova de posse do e-mail.
+    const pendingHash = hashPassword(crypto.randomBytes(32).toString('hex'));
+    const outcome = await transact(async client => {
+      const { rows: inserted } = await client.query(
+        "INSERT INTO users(name,email,password_hash,role,email_verified) VALUES('Conta pendente',$1,$2,'USER',false) ON CONFLICT(email) DO NOTHING RETURNING id",
+        [email, pendingHash]
+      );
+      if (inserted[0]) return { token: await issueToken(client, inserted[0].id) };
+      const { rows: [existing] } = await client.query('SELECT id,email_verified,active FROM users WHERE email=$1 FOR UPDATE', [email]);
+      if (existing?.email_verified) return { alreadyActive: existing.active };
+      if (existing?.active && !(await recentlyIssued(client, existing.id))) return { token: await issueToken(client, existing.id) };
+      return {};
+    });
+    // Nunca envie um link antes de confirmar que ele foi armazenado.
+    if (outcome.token) await sendVerificationMail(email, verificationLink(outcome.token), APP_NAME);
+    else if (outcome.alreadyActive) await sendExistingAccountNotice(email, APP_NAME);
     return res.status(202).json({ verification: true, message: NEUTRAL_REGISTER });
   } catch (e) {
-    if (e.code === '23505') return verify ? res.status(202).json({ verification: true, message: NEUTRAL_REGISTER }) : res.status(400).json({ error: 'Não foi possível criar a conta com esses dados.' });
-    console.error(e); res.status(500).json({ error: 'Erro interno' });
+    if (e.code === '23505' && !verify) return res.status(400).json({ error: 'Não foi possível criar a conta com esses dados.' });
+    console.error('Falha no fluxo de verificação de e-mail', e?.code || e?.name || 'Error');
+    res.status(500).json({ error: 'Erro interno' });
   }
 });
 app.post('/api/auth/verify-email', async (req,res) => {
+  const token = typeof req.body?.token === 'string' ? req.body.token : '';
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  const invalidLink = 'Link inválido ou expirado. Peça um novo link de confirmação.';
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return res.status(400).json({ error: invalidLink, code: 'INVALID_VERIFICATION_LINK' });
+  if (name.length < 2 || name.length > 120 || password.length < PASSWORD_MIN || password.length > 256) {
+    return res.status(400).json({ error: 'Informe um nome (2 a 120 caracteres) e uma senha com 12 a 256 caracteres.' });
+  }
   try {
-    const token = String(req.body.token || '');
-    if (!token || token.length > 200 || !(await consumeToken(pool, token))) return res.status(400).json({ error: 'Link inválido ou expirado. Peça um novo link de confirmação.' });
-    res.json({ ok: true, message: 'E-mail confirmado. Agora você já pode entrar.' });
-  } catch (e) { console.error(e); res.status(500).json({ error: 'Erro interno' }); }
+    const passwordHash = hashPassword(password);
+    const verified = await transact(client => consumeToken(client, token, name, passwordHash));
+    if (!verified) return res.status(400).json({ error: invalidLink, code: 'INVALID_VERIFICATION_LINK' });
+    res.set('Cache-Control', 'no-store').json({ ok: true, message: 'E-mail confirmado e senha definida. Agora você já pode entrar.' });
+  } catch (e) { console.error('Falha no fluxo de verificação de e-mail', e?.code || e?.name || 'Error');
+    res.status(500).json({ error: 'Erro interno' }); }
 });
 app.post('/api/auth/resend-verification', async (req,res) => {
   try {
-    const email = String(req.body.email || '').trim().toLowerCase();
-    if (verificationEnabled() && email.includes('@')) {
-      const { rows } = await pool.query('SELECT id, email_verified, active FROM users WHERE email=$1', [email]);
-      const u = rows[0];
-      if (u && u.active && !u.email_verified && !(await recentlyIssued(pool, u.id))) await sendVerificationMail(email, verificationLink(await issueToken(pool, u.id)), APP_NAME);
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    if (verificationEnabled() && email.includes('@') && email.length <= 254) {
+      const token = await transact(async client => {
+        const { rows: [u] } = await client.query('SELECT id,email_verified,active FROM users WHERE email=$1 FOR UPDATE', [email]);
+        if (u?.active && !u.email_verified && !(await recentlyIssued(client, u.id))) return issueToken(client, u.id);
+        return null;
+      });
+      if (token) await sendVerificationMail(email, verificationLink(token), APP_NAME);
     }
     res.status(202).json({ message: 'Se houver uma conta aguardando confirmação, enviamos um novo link.' });
-  } catch (e) { console.error(e); res.status(500).json({ error: 'Erro interno' }); }
+  } catch (e) { console.error('Falha no fluxo de verificação de e-mail', e?.code || e?.name || 'Error');
+    res.status(500).json({ error: 'Erro interno' }); }
 });
 app.post('/api/auth/login', async (req,res) => {
   const email = String(req.body.email || '').trim().toLowerCase();

@@ -47,21 +47,48 @@ const EnergyCloud = (() => {
 
   function gate() {
     let mode = 'login';
+    let verifyEmail = false;
     const el = document.createElement('div');
     el.className = 'energy-auth';
-    el.innerHTML = `<section class="energy-auth-card" role="dialog" aria-modal="true" aria-label="Acesso ao Consumo de Energia"><div class="energy-art" aria-hidden="true"><svg viewBox="0 0 200 64" width="200" height="64" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="32" cy="32" r="24" stroke="#a3e635" stroke-width="2" opacity=".5"/><path d="M36 14 L24 34 h9 L28 50 L43 28 h-9 Z" fill="#a3e635"/><polyline points="66,32 82,32 90,20 98,44 106,26 114,38 122,32 188,32" stroke="url(#eg)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><defs><linearGradient id="eg" x1="66" y1="32" x2="188" y2="32" gradientUnits="userSpaceOnUse"><stop stop-color="#a3e635"/><stop offset="1" stop-color="#38bdf8"/></linearGradient></defs></svg></div><p class="energy-kicker">SUA CONTA</p><h1>Consumo de Energia</h1><p>Entre para salvar suas simulações em uma área exclusiva.</p><div class="energy-tabs"><button id="e-login" class="active" type="button" aria-pressed="true">Entrar</button><button id="e-register" type="button" aria-pressed="false">Criar conta</button></div><form id="e-form" class="energy-form"><label class="energy-sr" for="e-name">Seu nome</label><input id="e-name" class="energy-hidden" type="text" placeholder="Seu nome" autocomplete="name"><label class="energy-sr" for="e-email">E-mail</label><input id="e-email" type="email" placeholder="E-mail" autocomplete="email" required><label class="energy-sr" for="e-password">Senha</label><input id="e-password" type="password" placeholder="Senha" autocomplete="current-password" required><button id="e-submit" type="submit">Entrar</button></form><p id="e-notice" class="energy-notice energy-hidden">Seus dados são usados apenas para autenticação e para salvar a sua simulação. Saiba mais na <a href="./privacidade.html">Política de Privacidade</a>.</p><p id="e-msg" class="energy-msg"></p></section>`;
+    el.innerHTML = `<section class="energy-auth-card" role="dialog" aria-modal="true" aria-label="Acesso ao Consumo de Energia"><div class="energy-art" aria-hidden="true"><svg viewBox="0 0 200 64" width="200" height="64" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="32" cy="32" r="24" stroke="#a3e635" stroke-width="2" opacity=".5"/><path d="M36 14 L24 34 h9 L28 50 L43 28 h-9 Z" fill="#a3e635"/><polyline points="66,32 82,32 90,20 98,44 106,26 114,38 122,32 188,32" stroke="url(#eg)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><defs><linearGradient id="eg" x1="66" y1="32" x2="188" y2="32" gradientUnits="userSpaceOnUse"><stop stop-color="#a3e635"/><stop offset="1" stop-color="#38bdf8"/></linearGradient></defs></svg></div><p class="energy-kicker">SUA CONTA</p><h1>Consumo de Energia</h1><p>Entre para salvar suas simulações em uma área exclusiva.</p><div class="energy-tabs"><button id="e-login" class="active" type="button" aria-pressed="true">Entrar</button><button id="e-register" type="button" aria-pressed="false" disabled>Criar conta</button></div><form id="e-form" class="energy-form"><label class="energy-sr" for="e-name">Seu nome</label><input id="e-name" class="energy-hidden" type="text" placeholder="Seu nome" autocomplete="name"><label class="energy-sr" for="e-email">E-mail</label><input id="e-email" type="email" placeholder="E-mail" autocomplete="email" required><label class="energy-sr" for="e-password">Senha</label><input id="e-password" type="password" placeholder="Senha" autocomplete="current-password" required><button id="e-submit" type="submit">Entrar</button></form><p id="e-notice" class="energy-notice energy-hidden">Seus dados são usados apenas para autenticação e para salvar a sua simulação. Saiba mais na <a href="./privacidade.html">Política de Privacidade</a>.</p><p id="e-msg" class="energy-msg" aria-live="polite"></p></section>`;
     document.body.appendChild(el);
     pwToggles(el);
     el.querySelector('#e-email').focus();
     const name = el.querySelector('#e-name'), login = el.querySelector('#e-login'), register = el.querySelector('#e-register'), submit = el.querySelector('#e-submit'), password = el.querySelector('#e-password'), msg = el.querySelector('#e-msg'), notice = el.querySelector('#e-notice');
-    const setMode = m => { mode=m; const r=m==='register'; login.classList.toggle('active',!r); register.classList.toggle('active',r); login.setAttribute('aria-pressed',String(!r)); register.setAttribute('aria-pressed',String(r)); name.classList.toggle('energy-hidden',!r); notice.classList.toggle('energy-hidden',!r); submit.textContent=r?'Criar conta':'Entrar'; password.autocomplete=r?'new-password':'current-password'; msg.textContent=''; };
-    login.onclick=()=>setMode('login'); register.onclick=()=>setMode('register');
+    const setMode = m => {
+      mode = m;
+      const r = m === 'register';
+      const needsCredentials = !r || !verifyEmail;
+      login.classList.toggle('active', !r);
+      register.classList.toggle('active', r);
+      login.setAttribute('aria-pressed', String(!r));
+      register.setAttribute('aria-pressed', String(r));
+      name.classList.toggle('energy-hidden', !r || verifyEmail);
+      name.required = r && !verifyEmail;
+      notice.classList.toggle('energy-hidden', !r);
+      password.closest('.energy-pw').classList.toggle('energy-hidden', !needsCredentials);
+      password.required = needsCredentials;
+      password.autocomplete = r ? 'new-password' : 'current-password';
+      if (!needsCredentials) password.value = '';
+      const resend = el.querySelector('#e-resend');
+      if (resend) resend.hidden = r;
+      submit.textContent = r ? (verifyEmail ? 'Enviar link de confirmação' : 'Criar conta') : 'Entrar';
+      msg.textContent = '';
+    };
+    login.onclick = () => setMode('login');
+    register.onclick = () => setMode('register');
+    request('/api/auth/registration-options').then(options => {
+      verifyEmail = options.verifyEmail === true;
+      if (verifyEmail) resendLink(el, msg);
+    }).catch(() => {}).finally(() => { register.disabled = false; });
     el.querySelector('#e-form').onsubmit = async event => {
       event.preventDefault(); msg.textContent='';
       try {
-        const body={email:el.querySelector('#e-email').value.trim(),password:password.value}; if(mode==='register') body.name=name.value.trim();
+        const body = { email: el.querySelector('#e-email').value.trim() };
+        if (mode !== 'register' || !verifyEmail) body.password = password.value;
+        if (mode === 'register' && !verifyEmail) body.name = name.value.trim();
         const result=await request(`/api/auth/${mode==='register'?'register':'login'}`,{method:'POST',body:JSON.stringify(body)});
-        if(result.verification){ setMode('login'); msg.textContent=result.message; return; }
+        if(result.verification){ setMode('login'); resendLink(el,msg); msg.textContent=result.message; return; }
         currentUser=result.user;
         if(currentUser.mustChange){ el.remove(); forceChange(); return; }
         if(currentUser.role==='ADMIN'){ location.href='./admin.html'; return; }
@@ -75,7 +102,7 @@ const EnergyCloud = (() => {
   function resendLink(el,msg){
     if(el.querySelector('#e-resend')) return;
     const b=document.createElement('button'); b.type='button'; b.id='e-resend'; b.className='energy-link'; b.style.cssText='background:none;border:0;color:#a3e635;text-decoration:underline;cursor:pointer;padding:.4rem 0;font:inherit'; b.textContent='Reenviar e-mail de confirmação';
-    b.onclick=async()=>{ b.disabled=true; try{ const r=await request('/api/auth/resend-verification',{method:'POST',body:JSON.stringify({email:el.querySelector('#e-email').value.trim()})}); msg.textContent=r.message; }catch(e){ msg.textContent=e.message; } finally{ b.disabled=false; } };
+    b.onclick=async()=>{ if (!el.querySelector('#e-email').reportValidity()) return; b.disabled=true; try{ const r=await request('/api/auth/resend-verification',{method:'POST',body:JSON.stringify({email:el.querySelector('#e-email').value.trim()})}); msg.textContent=r.message; }catch(e){ msg.textContent=e.message; } finally{ b.disabled=false; } };
     msg.after(b);
   }
 
@@ -126,19 +153,77 @@ const EnergyCloud = (() => {
   }
 
   let pendingNotice = '';
-  // Link do e-mail: /?verificar=TOKEN. O token sai da barra de endereço antes de tudo e só é consumido por POST,
-  // então pré-visualizadores de e-mail que abrem o link (GET) não gastam o uso único.
-  async function confirmEmailFromLink() {
-    const token = new URLSearchParams(location.search).get('verificar');
-    if (!token) return;
-    history.replaceState(null, '', location.pathname);
-    try { pendingNotice = (await request('/api/auth/verify-email',{method:'POST',body:JSON.stringify({token})})).message; }
-    catch (err) { pendingNotice = err.message; }
+  // O fragmento não viaja no GET. Aceitamos links antigos com query; ambos são
+  // removidos da URL e só consumidos no envio explícito do formulário.
+  function confirmationTokenFromUrl() {
+    const url = new URL(location.href);
+    const fragment = new URLSearchParams(url.hash.slice(1));
+    const token = fragment.get('verificar') || url.searchParams.get('verificar');
+    if (fragment.has('verificar')) url.hash = '';
+    if (url.searchParams.has('verificar')) url.searchParams.delete('verificar');
+    if (url.href !== location.href) history.replaceState(null, '', url);
+    return token;
   }
 
-  async function init() {
+  function confirmEmailFromLink(token) {
+    const el = document.createElement('div');
+    el.className = 'energy-auth';
+    el.innerHTML = `<section class="energy-auth-card" role="dialog" aria-modal="true" aria-labelledby="e-verify-title">
+      <h1 id="e-verify-title">Confirme seu e-mail</h1>
+      <p>Informe seu nome e escolha uma senha para ativar a conta.</p>
+      <form id="e-verify" class="energy-form">
+        <label class="energy-label" for="e-verify-name">Seu nome</label>
+        <input id="e-verify-name" autocomplete="name" minlength="2" maxlength="120" required>
+        <label class="energy-label" for="e-verify-password">Senha (mín. 12 caracteres)</label>
+        <input id="e-verify-password" type="password" autocomplete="new-password" minlength="12" maxlength="256" required>
+        <label class="energy-label" for="e-verify-repeat">Repita a senha</label>
+        <input id="e-verify-repeat" type="password" autocomplete="new-password" minlength="12" maxlength="256" required>
+        <button id="e-verify-submit" type="submit">Confirmar e definir senha</button>
+        <button id="e-verify-back" type="button">Voltar para o login</button>
+      </form>
+      <p id="e-verify-msg" class="energy-msg" aria-live="polite"></p>
+    </section>`;
+    document.body.appendChild(el);
+    pwToggles(el);
+    const name = el.querySelector('#e-verify-name');
+    const password = el.querySelector('#e-verify-password');
+    const repeat = el.querySelector('#e-verify-repeat');
+    const submit = el.querySelector('#e-verify-submit');
+    const back = el.querySelector('#e-verify-back');
+    const msg = el.querySelector('#e-verify-msg');
+    function finish(message) {
+      if (message) pendingNotice = message;
+      el.remove();
+      startSession();
+    }
+    back.onclick = () => finish();
+    el.querySelector('#e-verify').onsubmit = async event => {
+      event.preventDefault();
+      if (password.value !== repeat.value) { msg.textContent = 'As senhas não coincidem'; return; }
+      msg.textContent = '';
+      submit.disabled = true;
+      back.disabled = true;
+      try {
+        const result = await request('/api/auth/verify-email', {
+          method: 'POST', body: JSON.stringify({ token, name: name.value.trim(), password: password.value })
+        });
+        finish(result.message);
+      } catch (err) {
+        if (err.code === 'INVALID_VERIFICATION_LINK') return finish(err.message);
+        msg.textContent = err.message;
+      } finally { submit.disabled = false; back.disabled = false; }
+    };
+    name.focus();
+  }
+
+  function init() {
     injectStyles();
-    await confirmEmailFromLink();
+    const token = confirmationTokenFromUrl();
+    if (token) return confirmEmailFromLink(token);
+    startSession();
+  }
+
+  async function startSession() {
     try {
       const result=await request('/api/auth/me'); currentUser=result.user;
       if(currentUser.mustChange){ forceChange(); return; }
