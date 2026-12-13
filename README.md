@@ -1,6 +1,8 @@
-# Consumo de Energia
+# EnergyLab
 
 Aplicação web para simular consumo de energia elétrica, estimar custos e comparar aparelhos, com autenticação, persistência por usuário e painel administrativo.
+
+O mesmo repositório inclui o [laboratório local de previsão diária](analytics/README.md), separado da aplicação web.
 
 ## Demonstração
 
