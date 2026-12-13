@@ -8,6 +8,15 @@ permissions:
   contents: read
 
 jobs:
+  energylab:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Testes do EnergyLab
+        run: |
+          python3 --version
+          python3 -m unittest discover -s analytics -v
+
   frontend:
     runs-on: ubuntu-latest
     steps:
