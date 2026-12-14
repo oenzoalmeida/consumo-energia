@@ -31,4 +31,6 @@ Cada arquivo contém 28 dias sintéticos: 14 de histórico inicial e 14 de avali
 
 Nenhum método venceu nos dois cenários. As séries demonstram o protocolo; não medem precisão em consumo real nem economia na conta. A aplicação salva cenários de simulação, não uma série de medição diária usada neste experimento. Para avaliar uso real, será necessário um conjunto de medições apropriado, documentado e autorizado, com período e parâmetros definidos antes da avaliação.
 
+Uma [avaliação exploratória com medições públicas](UCI-235.md) complementa os cenários sintéticos. Os resultados e as limitações de cobertura estão separados.
+
 O código de persistência e a comparação com média móvel aproveitam o esboço de `feat/energy-analytics-lab`. Esta versão foi portada para a main de referência sem integrar os outros commits da branch histórica. Não conecta ao banco, não chama a API e não altera produção.
